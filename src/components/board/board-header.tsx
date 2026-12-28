@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Shield } from "lucide-react";
+import { ArrowLeft, Shield, Users } from "lucide-react";
 import type { BoardMemberWithProfile } from "@/lib/queries/board";
 import type { Board, BoardRole } from "@/types/database";
 
@@ -9,6 +9,7 @@ interface BoardHeaderProps {
   board: Board;
   currentUserRole: BoardRole;
   members: BoardMemberWithProfile[];
+  onOpenMembers?: () => void;
 }
 
 const ROLE_LABELS: Record<BoardRole, string> = {
@@ -21,6 +22,7 @@ export function BoardHeader({
   board,
   currentUserRole,
   members,
+  onOpenMembers,
 }: BoardHeaderProps) {
   const visibleMembers = members.slice(0, 5);
   const extraCount = Math.max(0, members.length - visibleMembers.length);
@@ -92,6 +94,17 @@ export function BoardHeader({
               </span>
             )}
           </div>
+
+          {onOpenMembers && (
+            <button
+              type="button"
+              onClick={onOpenMembers}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/25"
+            >
+              <Users className="h-3.5 w-3.5" />
+              <span>Anggota</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

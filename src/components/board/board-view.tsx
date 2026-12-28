@@ -39,6 +39,7 @@ import {
 import { BoardCard } from "@/components/board/board-card";
 import { BoardHeader } from "@/components/board/board-header";
 import { BoardList } from "@/components/board/board-list";
+import { BoardMembersModal } from "@/components/board/board-members-modal";
 import { CardDetailModal } from "@/components/board/card-detail-modal";
 import type {
   BoardDetailData,
@@ -66,6 +67,7 @@ export function BoardView({ initialData }: BoardViewProps) {
   const [newListTitle, setNewListTitle] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [membersModalOpen, setMembersModalOpen] = useState(false);
   const [activeDrag, setActiveDrag] = useState<ActiveDragItem>(null);
   const dragSnapshotRef = useRef<BoardDetailData | null>(null);
 
@@ -533,6 +535,7 @@ export function BoardView({ initialData }: BoardViewProps) {
           board={data.board}
           currentUserRole={data.currentUserRole}
           members={data.members}
+          onOpenMembers={() => setMembersModalOpen(true)}
         />
 
         {errorMessage && (
@@ -837,6 +840,16 @@ export function BoardView({ initialData }: BoardViewProps) {
               />
             );
           })()}
+
+        {membersModalOpen && (
+          <BoardMembersModal
+            boardId={boardId}
+            members={data.members}
+            currentUserId={data.currentUserId}
+            currentUserRole={data.currentUserRole}
+            onClose={() => setMembersModalOpen(false)}
+          />
+        )}
       </div>
     </div>
   );
