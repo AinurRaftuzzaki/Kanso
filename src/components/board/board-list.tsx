@@ -88,7 +88,7 @@ export function BoardList({
       ref={setNodeRef}
       style={style}
       aria-label={list.title}
-      className={`flex max-h-full w-72 shrink-0 flex-col rounded-2xl border border-black/10 bg-zinc-100/95 shadow-sm backdrop-blur-xs dark:border-white/10 dark:bg-zinc-900/95 ${
+      className={`flex max-h-full w-72 shrink-0 snap-start flex-col rounded-2xl border border-black/10 bg-zinc-100/95 shadow-sm backdrop-blur-xs sm:snap-align-none dark:border-white/10 dark:bg-zinc-900/95 ${
         isDragging ? "opacity-40" : ""
       } ${isOverlay ? "rotate-1 shadow-xl" : ""}`}
     >

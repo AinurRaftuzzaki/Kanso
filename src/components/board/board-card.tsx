@@ -101,7 +101,7 @@ export function BoardCard({
       {...(canEdit && !editing && !isOverlay ? listeners : {})}
       className={`group relative rounded-xl border border-zinc-200/90 bg-white p-3 shadow-xs transition hover:border-zinc-300 hover:shadow-sm dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-700 ${
         canEdit && !editing
-          ? "cursor-grab touch-none active:cursor-grabbing"
+          ? "cursor-grab touch-manipulation active:cursor-grabbing"
           : ""
       } ${isDragging ? "opacity-40" : ""} ${
         isOverlay ? "rotate-1 shadow-xl ring-2 ring-zinc-900/15" : ""

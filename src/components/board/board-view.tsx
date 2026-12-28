@@ -731,6 +731,33 @@ export function BoardView({ initialData }: BoardViewProps) {
         <DndContext
           sensors={sensors}
           collisionDetection={closestCorners}
+          accessibility={{
+            announcements: {
+              onDragStart({ active }) {
+                const type =
+                  active.data.current?.type === "list" ? "list" : "kartu";
+                return `Mengambil ${type}. Gunakan tombol panah untuk memindahkan.`;
+              },
+              onDragOver({ active, over }) {
+                if (!over) return;
+                const type =
+                  active.data.current?.type === "list" ? "List" : "Kartu";
+                return `${type} berada di atas area tujuan.`;
+              },
+              onDragEnd({ active, over }) {
+                const type =
+                  active.data.current?.type === "list" ? "List" : "Kartu";
+                return over
+                  ? `${type} berhasil dipindahkan.`
+                  : `${type} dikembalikan ke posisi semula.`;
+              },
+              onDragCancel({ active }) {
+                const type =
+                  active.data.current?.type === "list" ? "List" : "Kartu";
+                return `Pemindahan ${type} dibatalkan.`;
+              },
+            },
+          }}
           onDragStart={handleDragStart}
           onDragOver={handleDragOver}
           onDragEnd={handleDragEnd}
@@ -742,7 +769,10 @@ export function BoardView({ initialData }: BoardViewProps) {
             setActiveDrag(null);
           }}
         >
-          <main className="flex flex-1 items-start gap-4 overflow-x-auto p-4 sm:p-6">
+          <main
+            id="main-content"
+            className="flex flex-1 snap-x snap-mandatory items-start gap-4 overflow-x-auto p-4 sm:snap-none sm:p-6"
+          >
             <SortableContext
               items={displayedLists.map((l) => l.id)}
               strategy={horizontalListSortingStrategy}
@@ -1038,7 +1068,11 @@ export function BoardView({ initialData }: BoardViewProps) {
         )}
 
         {lastAction && (
-          <div className="fixed bottom-5 left-5 z-40 flex items-center gap-3 rounded-xl border border-zinc-700/80 bg-zinc-900/95 px-4 py-2.5 text-xs text-white shadow-xl backdrop-blur-md">
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-5 left-5 z-40 flex items-center gap-3 rounded-xl border border-zinc-700/80 bg-zinc-900/95 px-4 py-2.5 text-xs text-white shadow-xl backdrop-blur-md"
+          >
             <span>{lastAction.label}</span>
             <button
               type="button"
