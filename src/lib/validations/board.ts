@@ -126,3 +126,85 @@ export const toggleCardLabelSchema = z.object({
 });
 
 export type ToggleCardLabelInput = z.infer<typeof toggleCardLabelSchema>;
+
+export const toggleCardAssigneeSchema = z.object({
+  boardId: z.string().uuid("ID board tidak valid"),
+  cardId: z.string().uuid("ID kartu tidak valid"),
+  userId: z.string().uuid("ID pengguna tidak valid"),
+  assigned: z.boolean(),
+});
+
+export type ToggleCardAssigneeInput = z.infer<typeof toggleCardAssigneeSchema>;
+
+export const createChecklistSchema = z.object({
+  boardId: z.string().uuid("ID board tidak valid"),
+  cardId: z.string().uuid("ID kartu tidak valid"),
+  title: z
+    .string()
+    .trim()
+    .min(1, "Judul checklist wajib diisi")
+    .max(120, "Judul checklist maksimal 120 karakter"),
+  position: z.string().min(1),
+});
+
+export type CreateChecklistInput = z.infer<typeof createChecklistSchema>;
+
+export const deleteChecklistSchema = z.object({
+  boardId: z.string().uuid("ID board tidak valid"),
+  id: z.string().uuid("ID checklist tidak valid"),
+});
+
+export type DeleteChecklistInput = z.infer<typeof deleteChecklistSchema>;
+
+export const createChecklistItemSchema = z.object({
+  boardId: z.string().uuid("ID board tidak valid"),
+  checklistId: z.string().uuid("ID checklist tidak valid"),
+  title: z
+    .string()
+    .trim()
+    .min(1, "Judul item wajib diisi")
+    .max(240, "Judul item maksimal 240 karakter"),
+  position: z.string().min(1),
+});
+
+export type CreateChecklistItemInput = z.infer<
+  typeof createChecklistItemSchema
+>;
+
+export const toggleChecklistItemSchema = z.object({
+  boardId: z.string().uuid("ID board tidak valid"),
+  id: z.string().uuid("ID item tidak valid"),
+  isCompleted: z.boolean(),
+});
+
+export type ToggleChecklistItemInput = z.infer<
+  typeof toggleChecklistItemSchema
+>;
+
+export const deleteChecklistItemSchema = z.object({
+  boardId: z.string().uuid("ID board tidak valid"),
+  id: z.string().uuid("ID item tidak valid"),
+});
+
+export type DeleteChecklistItemInput = z.infer<
+  typeof deleteChecklistItemSchema
+>;
+
+export const createCommentSchema = z.object({
+  boardId: z.string().uuid("ID board tidak valid"),
+  cardId: z.string().uuid("ID kartu tidak valid"),
+  content: z
+    .string()
+    .trim()
+    .min(1, "Komentar tidak boleh kosong")
+    .max(4000, "Komentar maksimal 4000 karakter"),
+});
+
+export type CreateCommentInput = z.infer<typeof createCommentSchema>;
+
+export const deleteCommentSchema = z.object({
+  boardId: z.string().uuid("ID board tidak valid"),
+  id: z.string().uuid("ID komentar tidak valid"),
+});
+
+export type DeleteCommentInput = z.infer<typeof deleteCommentSchema>;

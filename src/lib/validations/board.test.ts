@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   createCardSchema,
+  createChecklistItemSchema,
+  createChecklistSchema,
+  createCommentSchema,
   createLabelSchema,
   createListSchema,
+  toggleCardAssigneeSchema,
   updateCardDetailsSchema,
   updateCardQuickSchema,
   updateListTitleSchema,
@@ -75,5 +79,42 @@ describe("board list and card validation schemas", () => {
         color: "red",
       }).success
     ).toBe(false);
+  });
+
+  it("validates checklists, assignees, and comments", () => {
+    expect(
+      toggleCardAssigneeSchema.safeParse({
+        boardId: VALID_UUID,
+        cardId: VALID_UUID,
+        userId: VALID_UUID,
+        assigned: true,
+      }).success
+    ).toBe(true);
+
+    expect(
+      createChecklistSchema.safeParse({
+        boardId: VALID_UUID,
+        cardId: VALID_UUID,
+        title: "QA Checklist",
+        position: "a0",
+      }).success
+    ).toBe(true);
+
+    expect(
+      createChecklistItemSchema.safeParse({
+        boardId: VALID_UUID,
+        checklistId: VALID_UUID,
+        title: "Cek RLS",
+        position: "a0",
+      }).success
+    ).toBe(true);
+
+    expect(
+      createCommentSchema.safeParse({
+        boardId: VALID_UUID,
+        cardId: VALID_UUID,
+        content: "Sudah dicek dan aman.",
+      }).success
+    ).toBe(true);
   });
 });

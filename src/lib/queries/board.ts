@@ -29,8 +29,39 @@ export interface BoardMemberWithProfile {
   profile: Profile;
 }
 
+export interface ChecklistWithItems {
+  id: string;
+  card_id: string;
+  title: string;
+  position: string;
+  created_at: string;
+  items: Array<{
+    id: string;
+    checklist_id: string;
+    title: string;
+    is_completed: boolean;
+    position: string;
+  }>;
+}
+
+export interface CommentWithAuthor {
+  id: string;
+  card_id: string;
+  user_id: string;
+  content: string;
+  created_at: string;
+  updated_at: string;
+  author: Profile | null;
+}
+
+export interface CardExtrasData {
+  checklists: ChecklistWithItems[];
+  comments: CommentWithAuthor[];
+}
+
 export interface BoardDetailData {
   board: Board;
+  currentUserId: string;
   currentUserRole: BoardRole;
   lists: ListWithCards[];
   labels: Label[];
@@ -181,9 +212,57 @@ export async function fetchBoardDetail(
 
   return {
     board: board as Board,
+    currentUserId: user.id,
     currentUserRole: currentMember.role,
     lists,
     labels,
     members,
   };
+}
+
+export async function fetchCardExtras(cardId: string): Promise<CardExtrasData> {
+  const supabase = await createClient();
+
+  const [{ data: checklistsRaw }, { data: commentsRaw }] = await Promise.all([
+    supabase
+      .from("checklists")
+      .select("*, checklist_items(*)")
+      .eq("card_id", cardId),
+    supabase
+      .from("comments")
+      .select("*, profiles(*)")
+      .eq("card_id", cardId)
+      .order("created_at", { ascending: true }),
+  ]);
+
+  const checklists: ChecklistWithItems[] = (checklistsRaw ?? [])
+    .map((cl) => ({
+      id: cl.id as string,
+      card_id: cl.card_id as string,
+      title: cl.title as string,
+      position: cl.position as string,
+      created_at: cl.created_at as string,
+      items: (
+        (cl.checklist_items as Array<{
+          id: string;
+          checklist_id: string;
+          title: string;
+          is_completed: boolean;
+          position: string;
+        }> | null) ?? []
+      ).sort((a, b) => comparePositions(a.position, b.position)),
+    }))
+    .sort((a, b) => comparePositions(a.position, b.position));
+
+  const comments: CommentWithAuthor[] = (commentsRaw ?? []).map((cm) => ({
+    id: cm.id as string,
+    card_id: cm.card_id as string,
+    user_id: cm.user_id as string,
+    content: cm.content as string,
+    created_at: cm.created_at as string,
+    updated_at: cm.updated_at as string,
+    author: (cm.profiles as unknown as Profile | null) ?? null,
+  }));
+
+  return { checklists, comments };
 }

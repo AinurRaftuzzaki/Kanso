@@ -30,6 +30,7 @@ import {
   getBoardDetailAction,
   moveCardAction,
   moveListAction,
+  toggleCardAssigneeAction,
   toggleCardLabelAction,
   updateCardDetailsAction,
   updateCardQuickAction,
@@ -703,9 +704,13 @@ export function BoardView({ initialData }: BoardViewProps) {
             return (
               <CardDetailModal
                 key={selectedCard.id}
+                boardId={boardId}
                 card={selectedCard}
                 listTitle={ownerList.title}
                 boardLabels={data.labels}
+                boardMembers={data.members}
+                currentUserId={data.currentUserId}
+                currentUserRole={data.currentUserRole}
                 canEdit={canEdit}
                 onClose={() => setSelectedCardId(null)}
                 onSaveDetails={async (values) => {
@@ -769,6 +774,41 @@ export function BoardView({ initialData }: BoardViewProps) {
                     cardId,
                     labelId,
                     attached,
+                  });
+                  if (!res.ok && previous) {
+                    queryClient.setQueryData(queryKey, previous);
+                  }
+                  void queryClient.invalidateQueries({ queryKey });
+                }}
+                onToggleAssignee={async (cardId, userId, assigned) => {
+                  const memberObj = data.members.find(
+                    (m) => m.user_id === userId
+                  );
+                  if (!memberObj) return;
+                  const previous =
+                    queryClient.getQueryData<BoardDetailData>(queryKey);
+                  queryClient.setQueryData<BoardDetailData>(queryKey, (old) =>
+                    old
+                      ? {
+                          ...old,
+                          lists: old.lists.map((l) => ({
+                            ...l,
+                            cards: l.cards.map((c) => {
+                              if (c.id !== cardId) return c;
+                              const nextAssignees = assigned
+                                ? [...c.assignees, memberObj.profile]
+                                : c.assignees.filter((a) => a.id !== userId);
+                              return { ...c, assignees: nextAssignees };
+                            }),
+                          })),
+                        }
+                      : old
+                  );
+                  const res = await toggleCardAssigneeAction({
+                    boardId,
+                    cardId,
+                    userId,
+                    assigned,
                   });
                   if (!res.ok && previous) {
                     queryClient.setQueryData(queryKey, previous);

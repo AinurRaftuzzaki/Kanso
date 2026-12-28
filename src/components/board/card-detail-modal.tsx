@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -12,10 +13,26 @@ import {
   Loader2,
   Plus,
   Tag,
+  Users,
   X,
 } from "lucide-react";
-import type { CardWithRelations } from "@/lib/queries/board";
-import type { Label } from "@/types/database";
+import {
+  createChecklistAction,
+  createChecklistItemAction,
+  createCommentAction,
+  deleteChecklistAction,
+  deleteChecklistItemAction,
+  deleteCommentAction,
+  getCardExtrasAction,
+  toggleChecklistItemAction,
+} from "@/app/(app)/boards/[boardId]/actions";
+import { CardChecklistSection } from "@/components/board/card-checklist-section";
+import { CardCommentsSection } from "@/components/board/card-comments-section";
+import type {
+  BoardMemberWithProfile,
+  CardWithRelations,
+} from "@/lib/queries/board";
+import type { BoardRole, Label } from "@/types/database";
 
 const LABEL_COLOR_PRESETS = [
   "#3b82f6",
@@ -29,9 +46,13 @@ const LABEL_COLOR_PRESETS = [
 ] as const;
 
 interface CardDetailModalProps {
+  boardId: string;
   card: CardWithRelations;
   listTitle: string;
   boardLabels: Label[];
+  boardMembers: BoardMemberWithProfile[];
+  currentUserId: string;
+  currentUserRole: BoardRole;
   canEdit: boolean;
   onClose: () => void;
   onSaveDetails: (values: {
@@ -42,6 +63,7 @@ interface CardDetailModalProps {
     isCompleted: boolean;
   }) => Promise<{ ok: boolean; message: string }>;
   onToggleLabel: (cardId: string, labelId: string, attached: boolean) => void;
+  onToggleAssignee: (cardId: string, userId: string, assigned: boolean) => void;
   onCreateLabel: (
     name: string,
     color: string
@@ -58,15 +80,32 @@ function toDatetimeLocalValue(iso: string | null): string {
 }
 
 export function CardDetailModal({
+  boardId,
   card,
   listTitle,
   boardLabels,
+  boardMembers,
+  currentUserId,
+  currentUserRole,
   canEdit,
   onClose,
   onSaveDetails,
   onToggleLabel,
+  onToggleAssignee,
   onCreateLabel,
 }: CardDetailModalProps) {
+  const queryClient = useQueryClient();
+  const extrasQueryKey = ["card-extras", card.id] as const;
+
+  const { data: extras } = useQuery({
+    queryKey: extrasQueryKey,
+    queryFn: () => getCardExtrasAction(card.id),
+  });
+
+  const invalidateAll = () => {
+    void queryClient.invalidateQueries({ queryKey: extrasQueryKey });
+    void queryClient.invalidateQueries({ queryKey: ["board", boardId] });
+  };
   const [title, setTitle] = useState(card.title);
   const [description, setDescription] = useState(card.description ?? "");
   const [dueDateInput, setDueDateInput] = useState(
@@ -94,6 +133,7 @@ export function CardDetailModal({
   }, [onClose]);
 
   const attachedLabelIds = new Set(card.labels.map((l) => l.id));
+  const assignedUserIds = new Set(card.assignees.map((a) => a.id));
 
   async function persistDetails(overrides?: {
     title?: string;
@@ -441,6 +481,117 @@ export function CardDetailModal({
               </div>
             )}
           </div>
+
+          {/* Assignees */}
+          <div>
+            <span className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400">
+              <Users className="h-3.5 w-3.5" />
+              Anggota yang Ditugaskan
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {boardMembers.map((member) => {
+                const isAssigned = assignedUserIds.has(member.user_id);
+                const name = member.profile.full_name || member.profile.email;
+                const initials = name
+                  .split(" ")
+                  .map((p) => p[0])
+                  .join("")
+                  .slice(0, 2)
+                  .toUpperCase();
+
+                return (
+                  <button
+                    key={member.user_id}
+                    type="button"
+                    disabled={!canEdit}
+                    onClick={() =>
+                      onToggleAssignee(card.id, member.user_id, !isAssigned)
+                    }
+                    className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
+                      isAssigned
+                        ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
+                        : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                    } disabled:cursor-default`}
+                  >
+                    {member.profile.avatar_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={member.profile.avatar_url}
+                        alt={name}
+                        className="h-4 w-4 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-zinc-700 text-[9px] font-semibold text-white">
+                        {initials}
+                      </span>
+                    )}
+                    <span>{name}</span>
+                    {isAssigned && <Check className="h-3 w-3" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Checklists */}
+          <CardChecklistSection
+            checklists={extras?.checklists ?? []}
+            canEdit={canEdit}
+            onCreateChecklist={async (checklistTitle, position) => {
+              await createChecklistAction({
+                boardId,
+                cardId: card.id,
+                title: checklistTitle,
+                position,
+              });
+              invalidateAll();
+            }}
+            onDeleteChecklist={async (checklistId) => {
+              await deleteChecklistAction({ boardId, id: checklistId });
+              invalidateAll();
+            }}
+            onCreateItem={async (checklistId, itemTitle, position) => {
+              await createChecklistItemAction({
+                boardId,
+                checklistId,
+                title: itemTitle,
+                position,
+              });
+              invalidateAll();
+            }}
+            onToggleItem={async (itemId, completed) => {
+              await toggleChecklistItemAction({
+                boardId,
+                id: itemId,
+                isCompleted: completed,
+              });
+              invalidateAll();
+            }}
+            onDeleteItem={async (itemId) => {
+              await deleteChecklistItemAction({ boardId, id: itemId });
+              invalidateAll();
+            }}
+          />
+
+          {/* Comments */}
+          <CardCommentsSection
+            comments={extras?.comments ?? []}
+            currentUserId={currentUserId}
+            currentUserRole={currentUserRole}
+            canEdit={canEdit}
+            onCreateComment={async (content) => {
+              await createCommentAction({
+                boardId,
+                cardId: card.id,
+                content,
+              });
+              invalidateAll();
+            }}
+            onDeleteComment={async (commentId) => {
+              await deleteCommentAction({ boardId, id: commentId });
+              invalidateAll();
+            }}
+          />
         </div>
       </div>
     </div>

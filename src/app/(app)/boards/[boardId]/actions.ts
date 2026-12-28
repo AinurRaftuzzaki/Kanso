@@ -1,28 +1,49 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { fetchBoardDetail, type BoardDetailData } from "@/lib/queries/board";
+import {
+  fetchBoardDetail,
+  fetchCardExtras,
+  type BoardDetailData,
+  type CardExtrasData,
+} from "@/lib/queries/board";
 import { createClient } from "@/lib/supabase/server";
 import {
   archiveCardSchema,
   archiveListSchema,
   createCardSchema,
+  createChecklistItemSchema,
+  createChecklistSchema,
+  createCommentSchema,
   createLabelSchema,
   createListSchema,
+  deleteChecklistItemSchema,
+  deleteChecklistSchema,
+  deleteCommentSchema,
   moveCardSchema,
   moveListSchema,
+  toggleCardAssigneeSchema,
   toggleCardLabelSchema,
+  toggleChecklistItemSchema,
   updateCardDetailsSchema,
   updateCardQuickSchema,
   updateListTitleSchema,
   type ArchiveCardInput,
   type ArchiveListInput,
   type CreateCardInput,
+  type CreateChecklistInput,
+  type CreateChecklistItemInput,
+  type CreateCommentInput,
   type CreateLabelInput,
   type CreateListInput,
+  type DeleteChecklistInput,
+  type DeleteChecklistItemInput,
+  type DeleteCommentInput,
   type MoveCardInput,
   type MoveListInput,
+  type ToggleCardAssigneeInput,
   type ToggleCardLabelInput,
+  type ToggleChecklistItemInput,
   type UpdateCardDetailsInput,
   type UpdateCardQuickInput,
   type UpdateListTitleInput,
@@ -496,4 +517,241 @@ export async function toggleCardLabelAction(
 
   revalidatePath(`/boards/${parsed.data.boardId}`);
   return { ok: true, message: "Label kartu diperbarui." };
+}
+
+export async function getCardExtrasAction(
+  cardId: string
+): Promise<CardExtrasData> {
+  return fetchCardExtras(cardId);
+}
+
+export async function toggleCardAssigneeAction(
+  input: ToggleCardAssigneeInput
+): Promise<BoardActionResult> {
+  const parsed = toggleCardAssigneeSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Data assignee tidak valid",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (parsed.data.assigned) {
+    const { error } = await supabase.from("card_assignees").insert({
+      card_id: parsed.data.cardId,
+      user_id: parsed.data.userId,
+    });
+    if (error) return { ok: false, message: error.message };
+  } else {
+    const { error } = await supabase
+      .from("card_assignees")
+      .delete()
+      .eq("card_id", parsed.data.cardId)
+      .eq("user_id", parsed.data.userId);
+    if (error) return { ok: false, message: error.message };
+  }
+
+  if (user) {
+    await supabase.from("activity_logs").insert({
+      board_id: parsed.data.boardId,
+      card_id: parsed.data.cardId,
+      actor_id: user.id,
+      action: parsed.data.assigned ? "card.assigned" : "card.unassigned",
+      metadata: { targetUserId: parsed.data.userId },
+    });
+  }
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return { ok: true, message: "Penugasan diperbarui." };
+}
+
+export async function createChecklistAction(
+  input: CreateChecklistInput
+): Promise<BoardActionResult<{ id: string }>> {
+  const parsed = createChecklistSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Data checklist tidak valid",
+    };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("checklists")
+    .insert({
+      card_id: parsed.data.cardId,
+      title: parsed.data.title,
+      position: parsed.data.position,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, message: error?.message ?? "Gagal membuat checklist" };
+  }
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return { ok: true, message: "Checklist dibuat.", data: { id: data.id } };
+}
+
+export async function deleteChecklistAction(
+  input: DeleteChecklistInput
+): Promise<BoardActionResult> {
+  const parsed = deleteChecklistSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, message: "ID checklist tidak valid" };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("checklists")
+    .delete()
+    .eq("id", parsed.data.id);
+
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return { ok: true, message: "Checklist dihapus." };
+}
+
+export async function createChecklistItemAction(
+  input: CreateChecklistItemInput
+): Promise<BoardActionResult<{ id: string }>> {
+  const parsed = createChecklistItemSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Data item tidak valid",
+    };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("checklist_items")
+    .insert({
+      checklist_id: parsed.data.checklistId,
+      title: parsed.data.title,
+      position: parsed.data.position,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, message: error?.message ?? "Gagal membuat item" };
+  }
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return { ok: true, message: "Item dibuat.", data: { id: data.id } };
+}
+
+export async function toggleChecklistItemAction(
+  input: ToggleChecklistItemInput
+): Promise<BoardActionResult> {
+  const parsed = toggleChecklistItemSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, message: "ID item tidak valid" };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("checklist_items")
+    .update({ is_completed: parsed.data.isCompleted })
+    .eq("id", parsed.data.id);
+
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return { ok: true, message: "Status item diperbarui." };
+}
+
+export async function deleteChecklistItemAction(
+  input: DeleteChecklistItemInput
+): Promise<BoardActionResult> {
+  const parsed = deleteChecklistItemSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, message: "ID item tidak valid" };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("checklist_items")
+    .delete()
+    .eq("id", parsed.data.id);
+
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return { ok: true, message: "Item dihapus." };
+}
+
+export async function createCommentAction(
+  input: CreateCommentInput
+): Promise<BoardActionResult<{ id: string }>> {
+  const parsed = createCommentSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Komentar tidak valid",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { ok: false, message: "Sesi berakhir. Silakan masuk kembali." };
+  }
+
+  const { data, error } = await supabase
+    .from("comments")
+    .insert({
+      card_id: parsed.data.cardId,
+      user_id: user.id,
+      content: parsed.data.content,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, message: error?.message ?? "Gagal mengirim komentar" };
+  }
+
+  await supabase.from("activity_logs").insert({
+    board_id: parsed.data.boardId,
+    card_id: parsed.data.cardId,
+    actor_id: user.id,
+    action: "comment.created",
+    metadata: {},
+  });
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return { ok: true, message: "Komentar terkirim.", data: { id: data.id } };
+}
+
+export async function deleteCommentAction(
+  input: DeleteCommentInput
+): Promise<BoardActionResult> {
+  const parsed = deleteCommentSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, message: "ID komentar tidak valid" };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("comments")
+    .delete()
+    .eq("id", parsed.data.id);
+
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return { ok: true, message: "Komentar dihapus." };
 }
