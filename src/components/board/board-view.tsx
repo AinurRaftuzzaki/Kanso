@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -41,6 +41,7 @@ import { BoardHeader } from "@/components/board/board-header";
 import { BoardList } from "@/components/board/board-list";
 import { BoardMembersModal } from "@/components/board/board-members-modal";
 import { CardDetailModal } from "@/components/board/card-detail-modal";
+import { useBoardRealtime } from "@/hooks/use-board-realtime";
 import type {
   BoardDetailData,
   CardWithRelations,
@@ -81,6 +82,27 @@ export function BoardView({ initialData }: BoardViewProps) {
   });
 
   const canEdit = data.currentUserRole !== "viewer";
+
+  const currentMemberProfile = useMemo(() => {
+    const found = data.members.find((m) => m.user_id === data.currentUserId);
+    if (!found) return null;
+    return {
+      id: found.user_id,
+      email: found.profile.email,
+      full_name: found.profile.full_name,
+      avatar_url: found.profile.avatar_url,
+    };
+  }, [data.members, data.currentUserId]);
+
+  const { onlineUsers, status: realtimeStatus } = useBoardRealtime({
+    boardId,
+    currentUser: currentMemberProfile,
+  });
+
+  const onlineUserIds = useMemo(
+    () => new Set(onlineUsers.map((u) => u.user_id)),
+    [onlineUsers]
+  );
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -535,6 +557,8 @@ export function BoardView({ initialData }: BoardViewProps) {
           board={data.board}
           currentUserRole={data.currentUserRole}
           members={data.members}
+          onlineUserIds={onlineUserIds}
+          realtimeStatus={realtimeStatus}
           onOpenMembers={() => setMembersModalOpen(true)}
         />
 
