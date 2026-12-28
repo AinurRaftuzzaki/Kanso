@@ -85,3 +85,44 @@ export const moveCardSchema = z.object({
 });
 
 export type MoveCardInput = z.infer<typeof moveCardSchema>;
+
+export const updateCardDetailsSchema = z.object({
+  id: z.string().uuid("ID kartu tidak valid"),
+  boardId: z.string().uuid("ID board tidak valid"),
+  title: z
+    .string()
+    .trim()
+    .min(1, "Judul kartu wajib diisi")
+    .max(240, "Judul kartu maksimal 240 karakter"),
+  description: z
+    .string()
+    .max(10000, "Deskripsi maksimal 10.000 karakter")
+    .nullable(),
+  dueDate: z.string().nullable(),
+  isCompleted: z.boolean(),
+});
+
+export type UpdateCardDetailsInput = z.infer<typeof updateCardDetailsSchema>;
+
+export const createLabelSchema = z.object({
+  boardId: z.string().uuid("ID board tidak valid"),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Nama label wajib diisi")
+    .max(40, "Nama label maksimal 40 karakter"),
+  color: z
+    .string()
+    .regex(/^#[0-9A-Fa-f]{6}$/, "Warna label harus berformat hex #RRGGBB"),
+});
+
+export type CreateLabelInput = z.infer<typeof createLabelSchema>;
+
+export const toggleCardLabelSchema = z.object({
+  boardId: z.string().uuid("ID board tidak valid"),
+  cardId: z.string().uuid("ID kartu tidak valid"),
+  labelId: z.string().uuid("ID label tidak valid"),
+  attached: z.boolean(),
+});
+
+export type ToggleCardLabelInput = z.infer<typeof toggleCardLabelSchema>;

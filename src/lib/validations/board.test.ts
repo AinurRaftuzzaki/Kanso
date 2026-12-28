@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   createCardSchema,
+  createLabelSchema,
   createListSchema,
+  updateCardDetailsSchema,
   updateCardQuickSchema,
   updateListTitleSchema,
 } from "./board";
@@ -44,5 +46,34 @@ describe("board list and card validation schemas", () => {
         isCompleted: true,
       }).success
     ).toBe(true);
+  });
+
+  it("validates card details and label creation", () => {
+    expect(
+      updateCardDetailsSchema.safeParse({
+        id: VALID_UUID,
+        boardId: VALID_UUID,
+        title: "Detail Kartu",
+        description: "## Checklist\n- Item 1",
+        dueDate: "2026-12-31T10:00:00.000Z",
+        isCompleted: false,
+      }).success
+    ).toBe(true);
+
+    expect(
+      createLabelSchema.safeParse({
+        boardId: VALID_UUID,
+        name: "Urgent",
+        color: "#ef4444",
+      }).success
+    ).toBe(true);
+
+    expect(
+      createLabelSchema.safeParse({
+        boardId: VALID_UUID,
+        name: "Urgent",
+        color: "red",
+      }).success
+    ).toBe(false);
   });
 });

@@ -25,16 +25,20 @@ import {
   archiveCardAction,
   archiveListAction,
   createCardAction,
+  createLabelAction,
   createListAction,
   getBoardDetailAction,
   moveCardAction,
   moveListAction,
+  toggleCardLabelAction,
+  updateCardDetailsAction,
   updateCardQuickAction,
   updateListTitleAction,
 } from "@/app/(app)/boards/[boardId]/actions";
 import { BoardCard } from "@/components/board/board-card";
 import { BoardHeader } from "@/components/board/board-header";
 import { BoardList } from "@/components/board/board-list";
+import { CardDetailModal } from "@/components/board/card-detail-modal";
 import type {
   BoardDetailData,
   CardWithRelations,
@@ -60,6 +64,7 @@ export function BoardView({ initialData }: BoardViewProps) {
   const [addingList, setAddingList] = useState(false);
   const [newListTitle, setNewListTitle] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<ActiveDragItem>(null);
   const dragSnapshotRef = useRef<BoardDetailData | null>(null);
 
@@ -569,6 +574,7 @@ export function BoardView({ initialData }: BoardViewProps) {
                   key={list.id}
                   list={list}
                   canEdit={canEdit}
+                  onSelectCard={(cardId) => setSelectedCardId(cardId)}
                   onUpdateListTitle={(id, title) =>
                     updateListTitleMutation.mutate({ id, boardId, title })
                   }
@@ -683,6 +689,114 @@ export function BoardView({ initialData }: BoardViewProps) {
             ) : null}
           </DragOverlay>
         </DndContext>
+
+        {selectedCardId &&
+          (() => {
+            const ownerList = data.lists.find((l) =>
+              l.cards.some((c) => c.id === selectedCardId)
+            );
+            const selectedCard = ownerList?.cards.find(
+              (c) => c.id === selectedCardId
+            );
+            if (!ownerList || !selectedCard) return null;
+
+            return (
+              <CardDetailModal
+                key={selectedCard.id}
+                card={selectedCard}
+                listTitle={ownerList.title}
+                boardLabels={data.labels}
+                canEdit={canEdit}
+                onClose={() => setSelectedCardId(null)}
+                onSaveDetails={async (values) => {
+                  const previous =
+                    queryClient.getQueryData<BoardDetailData>(queryKey);
+                  queryClient.setQueryData<BoardDetailData>(queryKey, (old) =>
+                    old
+                      ? {
+                          ...old,
+                          lists: old.lists.map((l) => ({
+                            ...l,
+                            cards: l.cards.map((c) =>
+                              c.id === values.id
+                                ? {
+                                    ...c,
+                                    title: values.title,
+                                    description: values.description,
+                                    due_date: values.dueDate,
+                                    is_completed: values.isCompleted,
+                                  }
+                                : c
+                            ),
+                          })),
+                        }
+                      : old
+                  );
+                  const res = await updateCardDetailsAction({
+                    ...values,
+                    boardId,
+                  });
+                  if (!res.ok && previous) {
+                    queryClient.setQueryData(queryKey, previous);
+                  }
+                  void queryClient.invalidateQueries({ queryKey });
+                  return res;
+                }}
+                onToggleLabel={async (cardId, labelId, attached) => {
+                  const labelObj = data.labels.find((l) => l.id === labelId);
+                  if (!labelObj) return;
+                  const previous =
+                    queryClient.getQueryData<BoardDetailData>(queryKey);
+                  queryClient.setQueryData<BoardDetailData>(queryKey, (old) =>
+                    old
+                      ? {
+                          ...old,
+                          lists: old.lists.map((l) => ({
+                            ...l,
+                            cards: l.cards.map((c) => {
+                              if (c.id !== cardId) return c;
+                              const nextLabels = attached
+                                ? [...c.labels, labelObj]
+                                : c.labels.filter((lb) => lb.id !== labelId);
+                              return { ...c, labels: nextLabels };
+                            }),
+                          })),
+                        }
+                      : old
+                  );
+                  const res = await toggleCardLabelAction({
+                    boardId,
+                    cardId,
+                    labelId,
+                    attached,
+                  });
+                  if (!res.ok && previous) {
+                    queryClient.setQueryData(queryKey, previous);
+                  }
+                  void queryClient.invalidateQueries({ queryKey });
+                }}
+                onCreateLabel={async (name, color) => {
+                  const res = await createLabelAction({
+                    boardId,
+                    name,
+                    color,
+                  });
+                  if (res.ok && res.data) {
+                    const createdLabel = res.data;
+                    queryClient.setQueryData<BoardDetailData>(
+                      queryKey,
+                      (old) =>
+                        old
+                          ? { ...old, labels: [...old.labels, createdLabel] }
+                          : old
+                    );
+                  }
+                  void queryClient.invalidateQueries({ queryKey });
+                  return res;
+                }}
+              />
+            );
+          })()}
       </div>
     </div>
   );

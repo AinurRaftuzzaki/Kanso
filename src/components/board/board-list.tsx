@@ -18,6 +18,7 @@ interface BoardListProps {
   onUpdateListTitle: (listId: string, title: string) => void;
   onArchiveList: (listId: string) => void;
   onCreateCard: (listId: string, title: string) => void;
+  onSelectCard?: (cardId: string) => void;
   onToggleCardComplete: (cardId: string, isCompleted: boolean) => void;
   onUpdateCardTitle: (cardId: string, title: string) => void;
   onArchiveCard: (cardId: string) => void;
@@ -30,6 +31,7 @@ export function BoardList({
   onUpdateListTitle,
   onArchiveList,
   onCreateCard,
+  onSelectCard,
   onToggleCardComplete,
   onUpdateCardTitle,
   onArchiveCard,
@@ -167,6 +169,7 @@ export function BoardList({
                 key={card.id}
                 card={card}
                 canEdit={canEdit}
+                onSelectCard={onSelectCard}
                 onToggleComplete={onToggleCardComplete}
                 onUpdateTitle={onUpdateCardTitle}
                 onArchive={onArchiveCard}

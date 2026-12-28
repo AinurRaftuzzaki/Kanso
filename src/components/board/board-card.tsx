@@ -21,6 +21,7 @@ interface BoardCardProps {
   card: CardWithRelations;
   canEdit: boolean;
   isOverlay?: boolean;
+  onSelectCard?: (cardId: string) => void;
   onToggleComplete: (cardId: string, isCompleted: boolean) => void;
   onUpdateTitle: (cardId: string, title: string) => void;
   onArchive: (cardId: string) => void;
@@ -45,6 +46,7 @@ export function BoardCard({
   card,
   canEdit,
   isOverlay = false,
+  onSelectCard,
   onToggleComplete,
   onUpdateTitle,
   onArchive,
@@ -190,15 +192,17 @@ export function BoardCard({
               )
             )}
 
-            <h3
-              className={`text-sm leading-snug font-medium ${
+            <button
+              type="button"
+              onClick={() => onSelectCard?.(card.id)}
+              className={`min-w-0 flex-1 cursor-pointer text-left text-sm leading-snug font-medium hover:underline ${
                 card.is_completed
                   ? "text-zinc-500 line-through dark:text-zinc-400"
                   : "text-zinc-900 dark:text-zinc-100"
               }`}
             >
               {card.title}
-            </h3>
+            </button>
           </div>
 
           {canEdit && !isOverlay && (
