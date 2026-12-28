@@ -36,7 +36,9 @@ import {
   updateCardQuickAction,
   updateListTitleAction,
 } from "@/app/(app)/boards/[boardId]/actions";
+import { BoardActivityDrawer } from "@/components/board/board-activity-drawer";
 import { BoardCard } from "@/components/board/board-card";
+import { BoardFilterBar } from "@/components/board/board-filter-bar";
 import { BoardHeader } from "@/components/board/board-header";
 import { BoardList } from "@/components/board/board-list";
 import { BoardMembersModal } from "@/components/board/board-members-modal";
@@ -48,6 +50,12 @@ import type {
   ListWithCards,
 } from "@/lib/queries/board";
 import { computeMovedCard, computeMovedList } from "@/lib/utils/board-reorder";
+import {
+  DEFAULT_CARD_FILTER,
+  filterCards,
+  hasActiveCardFilter,
+  type CardFilterState,
+} from "@/lib/utils/card-filters";
 import { generateKeyBetween } from "@/lib/utils/fractional-index";
 
 interface BoardViewProps {
@@ -69,6 +77,9 @@ export function BoardView({ initialData }: BoardViewProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [membersModalOpen, setMembersModalOpen] = useState(false);
+  const [activityDrawerOpen, setActivityDrawerOpen] = useState(false);
+  const [cardFilter, setCardFilter] =
+    useState<CardFilterState>(DEFAULT_CARD_FILTER);
   const [activeDrag, setActiveDrag] = useState<ActiveDragItem>(null);
   const dragSnapshotRef = useRef<BoardDetailData | null>(null);
 
@@ -103,6 +114,15 @@ export function BoardView({ initialData }: BoardViewProps) {
     () => new Set(onlineUsers.map((u) => u.user_id)),
     [onlineUsers]
   );
+
+  const isFiltered = hasActiveCardFilter(cardFilter);
+  const displayedLists = useMemo(() => {
+    if (!isFiltered) return data.lists;
+    return data.lists.map((list) => ({
+      ...list,
+      cards: filterCards(list.cards, cardFilter),
+    }));
+  }, [data.lists, cardFilter, isFiltered]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -560,6 +580,14 @@ export function BoardView({ initialData }: BoardViewProps) {
           onlineUserIds={onlineUserIds}
           realtimeStatus={realtimeStatus}
           onOpenMembers={() => setMembersModalOpen(true)}
+          onOpenActivity={() => setActivityDrawerOpen(true)}
+        />
+
+        <BoardFilterBar
+          filter={cardFilter}
+          labels={data.labels}
+          members={data.members}
+          onChange={setCardFilter}
         />
 
         {errorMessage && (
@@ -594,10 +622,10 @@ export function BoardView({ initialData }: BoardViewProps) {
         >
           <main className="flex flex-1 items-start gap-4 overflow-x-auto p-4 sm:p-6">
             <SortableContext
-              items={data.lists.map((l) => l.id)}
+              items={displayedLists.map((l) => l.id)}
               strategy={horizontalListSortingStrategy}
             >
-              {data.lists.map((list) => (
+              {displayedLists.map((list) => (
                 <BoardList
                   key={list.id}
                   list={list}
@@ -872,6 +900,13 @@ export function BoardView({ initialData }: BoardViewProps) {
             currentUserId={data.currentUserId}
             currentUserRole={data.currentUserRole}
             onClose={() => setMembersModalOpen(false)}
+          />
+        )}
+
+        {activityDrawerOpen && (
+          <BoardActivityDrawer
+            boardId={boardId}
+            onClose={() => setActivityDrawerOpen(false)}
           />
         )}
       </div>

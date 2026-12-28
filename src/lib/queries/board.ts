@@ -54,9 +54,21 @@ export interface CommentWithAuthor {
   author: Profile | null;
 }
 
+export interface ActivityLogWithActor {
+  id: string;
+  board_id: string;
+  card_id: string | null;
+  actor_id: string;
+  action: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  actor: Profile | null;
+}
+
 export interface CardExtrasData {
   checklists: ChecklistWithItems[];
   comments: CommentWithAuthor[];
+  activities: ActivityLogWithActor[];
 }
 
 export interface BoardDetailData {
@@ -223,7 +235,11 @@ export async function fetchBoardDetail(
 export async function fetchCardExtras(cardId: string): Promise<CardExtrasData> {
   const supabase = await createClient();
 
-  const [{ data: checklistsRaw }, { data: commentsRaw }] = await Promise.all([
+  const [
+    { data: checklistsRaw },
+    { data: commentsRaw },
+    { data: activitiesRaw },
+  ] = await Promise.all([
     supabase
       .from("checklists")
       .select("*, checklist_items(*)")
@@ -233,6 +249,12 @@ export async function fetchCardExtras(cardId: string): Promise<CardExtrasData> {
       .select("*, profiles(*)")
       .eq("card_id", cardId)
       .order("created_at", { ascending: true }),
+    supabase
+      .from("activity_logs")
+      .select("*, profiles(*)")
+      .eq("card_id", cardId)
+      .order("created_at", { ascending: false })
+      .limit(30),
   ]);
 
   const checklists: ChecklistWithItems[] = (checklistsRaw ?? [])
@@ -264,5 +286,41 @@ export async function fetchCardExtras(cardId: string): Promise<CardExtrasData> {
     author: (cm.profiles as unknown as Profile | null) ?? null,
   }));
 
-  return { checklists, comments };
+  const activities: ActivityLogWithActor[] = (activitiesRaw ?? []).map(
+    (act) => ({
+      id: act.id as string,
+      board_id: act.board_id as string,
+      card_id: (act.card_id as string | null) ?? null,
+      actor_id: act.actor_id as string,
+      action: act.action as string,
+      metadata: (act.metadata as Record<string, unknown>) ?? {},
+      created_at: act.created_at as string,
+      actor: (act.profiles as unknown as Profile | null) ?? null,
+    })
+  );
+
+  return { checklists, comments, activities };
+}
+
+export async function fetchBoardActivityLogs(
+  boardId: string
+): Promise<ActivityLogWithActor[]> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("activity_logs")
+    .select("*, profiles(*)")
+    .eq("board_id", boardId)
+    .order("created_at", { ascending: false })
+    .limit(50);
+
+  return (data ?? []).map((act) => ({
+    id: act.id as string,
+    board_id: act.board_id as string,
+    card_id: (act.card_id as string | null) ?? null,
+    actor_id: act.actor_id as string,
+    action: act.action as string,
+    metadata: (act.metadata as Record<string, unknown>) ?? {},
+    created_at: act.created_at as string,
+    actor: (act.profiles as unknown as Profile | null) ?? null,
+  }));
 }

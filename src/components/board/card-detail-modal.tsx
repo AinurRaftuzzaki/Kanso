@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
+  Activity,
   AlignLeft,
   Calendar,
   Check,
@@ -32,6 +33,7 @@ import type {
   BoardMemberWithProfile,
   CardWithRelations,
 } from "@/lib/queries/board";
+import { formatActivityMessage } from "@/lib/utils/activity-format";
 import type { BoardRole, Label } from "@/types/database";
 
 const LABEL_COLOR_PRESETS = [
@@ -592,6 +594,43 @@ export function CardDetailModal({
               invalidateAll();
             }}
           />
+
+          {/* Card Activity Logs */}
+          {(extras?.activities.length ?? 0) > 0 && (
+            <div className="space-y-2.5 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400">
+                <Activity className="h-3.5 w-3.5" />
+                Aktivitas Kartu
+              </span>
+              <ul className="space-y-2">
+                {extras?.activities.map((item) => {
+                  const actorName =
+                    item.actor?.full_name || item.actor?.email || "Pengguna";
+                  return (
+                    <li
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 text-xs text-zinc-600 dark:text-zinc-400"
+                    >
+                      <span className="truncate">
+                        <strong className="font-medium text-zinc-900 dark:text-zinc-100">
+                          {actorName}
+                        </strong>{" "}
+                        {formatActivityMessage(item.action, item.metadata)}
+                      </span>
+                      <span className="shrink-0 text-[11px] text-zinc-400">
+                        {new Intl.DateTimeFormat("id-ID", {
+                          day: "numeric",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        }).format(new Date(item.created_at))}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
         </div>
       </div>
     </div>

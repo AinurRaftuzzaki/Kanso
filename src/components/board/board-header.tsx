@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Shield, Users } from "lucide-react";
+import { Activity, ArrowLeft, Shield, Users } from "lucide-react";
 import type { RealtimeStatus } from "@/hooks/use-board-realtime";
 import type { BoardMemberWithProfile } from "@/lib/queries/board";
 import type { Board, BoardRole } from "@/types/database";
@@ -13,6 +13,7 @@ interface BoardHeaderProps {
   onlineUserIds?: Set<string>;
   realtimeStatus?: RealtimeStatus;
   onOpenMembers?: () => void;
+  onOpenActivity?: () => void;
 }
 
 const ROLE_LABELS: Record<BoardRole, string> = {
@@ -28,6 +29,7 @@ export function BoardHeader({
   onlineUserIds,
   realtimeStatus = "connecting",
   onOpenMembers,
+  onOpenActivity,
 }: BoardHeaderProps) {
   const visibleMembers = members.slice(0, 5);
   const extraCount = Math.max(0, members.length - visibleMembers.length);
@@ -144,6 +146,17 @@ export function BoardHeader({
               </span>
             )}
           </div>
+
+          {onOpenActivity && (
+            <button
+              type="button"
+              onClick={onOpenActivity}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/25"
+            >
+              <Activity className="h-3.5 w-3.5" />
+              <span>Aktivitas</span>
+            </button>
+          )}
 
           {onOpenMembers && (
             <button

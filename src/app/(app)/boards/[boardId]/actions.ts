@@ -2,8 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import {
+  fetchBoardActivityLogs,
   fetchBoardDetail,
   fetchCardExtras,
+  type ActivityLogWithActor,
   type BoardDetailData,
   type CardExtrasData,
 } from "@/lib/queries/board";
@@ -523,6 +525,12 @@ export async function getCardExtrasAction(
   cardId: string
 ): Promise<CardExtrasData> {
   return fetchCardExtras(cardId);
+}
+
+export async function getBoardActivityAction(
+  boardId: string
+): Promise<ActivityLogWithActor[]> {
+  return fetchBoardActivityLogs(boardId);
 }
 
 export async function toggleCardAssigneeAction(
