@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { AppHeader } from "@/components/layout/app-header";
+import { QueryProvider } from "@/components/providers/query-provider";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
@@ -33,7 +34,9 @@ async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
         fullName={profile?.full_name ?? null}
         avatarUrl={profile?.avatar_url ?? null}
       />
-      <div className="flex-1">{children}</div>
+      <div className="flex-1">
+        <QueryProvider>{children}</QueryProvider>
+      </div>
     </div>
   );
 }
