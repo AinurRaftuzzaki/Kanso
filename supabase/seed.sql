@@ -37,6 +37,10 @@ BEGIN
     email,
     encrypted_password,
     email_confirmed_at,
+    confirmation_token,
+    recovery_token,
+    email_change_token_new,
+    email_change,
     raw_app_meta_data,
     raw_user_meta_data,
     created_at,
@@ -51,6 +55,10 @@ BEGIN
       'demo.owner@kanso.app',
       crypt('KansoDemo123!', gen_salt('bf')),
       NOW(),
+      '',
+      '',
+      '',
+      '',
       '{"provider":"email","providers":["email"]}'::jsonb,
       '{"full_name":"Raka Pratama"}'::jsonb,
       NOW(),
@@ -64,12 +72,53 @@ BEGIN
       'demo.editor@kanso.app',
       crypt('KansoDemo123!', gen_salt('bf')),
       NOW(),
+      '',
+      '',
+      '',
+      '',
       '{"provider":"email","providers":["email"]}'::jsonb,
       '{"full_name":"Nadia Kusuma"}'::jsonb,
       NOW(),
       NOW()
     )
-  ON CONFLICT (id) DO NOTHING;
+  ON CONFLICT (id) DO UPDATE SET
+    confirmation_token = COALESCE(auth.users.confirmation_token, ''),
+    recovery_token = COALESCE(auth.users.recovery_token, ''),
+    email_change_token_new = COALESCE(auth.users.email_change_token_new, ''),
+    email_change = COALESCE(auth.users.email_change, '');
+
+  INSERT INTO auth.identities (
+    id,
+    user_id,
+    provider_id,
+    identity_data,
+    provider,
+    last_sign_in_at,
+    created_at,
+    updated_at
+  )
+  VALUES
+    (
+      v_owner_id,
+      v_owner_id,
+      v_owner_id::text,
+      jsonb_build_object('sub', v_owner_id::text, 'email', 'demo.owner@kanso.app'),
+      'email',
+      NOW(),
+      NOW(),
+      NOW()
+    ),
+    (
+      v_editor_id,
+      v_editor_id,
+      v_editor_id::text,
+      jsonb_build_object('sub', v_editor_id::text, 'email', 'demo.editor@kanso.app'),
+      'email',
+      NOW(),
+      NOW(),
+      NOW()
+    )
+  ON CONFLICT DO NOTHING;
 
   -- Workspace (trigger automatically inserts owner into workspace_members)
   INSERT INTO public.workspaces (id, name, slug, owner_id)
