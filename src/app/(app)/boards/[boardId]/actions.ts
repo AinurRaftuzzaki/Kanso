@@ -1,0 +1,261 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { fetchBoardDetail, type BoardDetailData } from "@/lib/queries/board";
+import { createClient } from "@/lib/supabase/server";
+import {
+  archiveCardSchema,
+  archiveListSchema,
+  createCardSchema,
+  createListSchema,
+  updateCardQuickSchema,
+  updateListTitleSchema,
+  type ArchiveCardInput,
+  type ArchiveListInput,
+  type CreateCardInput,
+  type CreateListInput,
+  type UpdateCardQuickInput,
+  type UpdateListTitleInput,
+} from "@/lib/validations/board";
+
+export interface BoardActionResult<T = undefined> {
+  ok: boolean;
+  message: string;
+  data?: T;
+}
+
+export async function getBoardDetailAction(
+  boardId: string
+): Promise<BoardDetailData | null> {
+  return fetchBoardDetail(boardId);
+}
+
+export async function createListAction(
+  input: CreateListInput
+): Promise<BoardActionResult<{ id: string }>> {
+  const parsed = createListSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Data list tidak valid",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { ok: false, message: "Sesi berakhir. Silakan masuk kembali." };
+  }
+
+  const { data, error } = await supabase
+    .from("lists")
+    .insert({
+      board_id: parsed.data.boardId,
+      title: parsed.data.title,
+      position: parsed.data.position,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, message: error?.message ?? "Gagal membuat list" };
+  }
+
+  await supabase.from("activity_logs").insert({
+    board_id: parsed.data.boardId,
+    actor_id: user.id,
+    action: "list.created",
+    metadata: { title: parsed.data.title },
+  });
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return { ok: true, message: "List dibuat.", data: { id: data.id } };
+}
+
+export async function updateListTitleAction(
+  input: UpdateListTitleInput
+): Promise<BoardActionResult> {
+  const parsed = updateListTitleSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Judul list tidak valid",
+    };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("lists")
+    .update({ title: parsed.data.title })
+    .eq("id", parsed.data.id)
+    .eq("board_id", parsed.data.boardId);
+
+  if (error) {
+    return { ok: false, message: error.message };
+  }
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return { ok: true, message: "Judul list diperbarui." };
+}
+
+export async function archiveListAction(
+  input: ArchiveListInput
+): Promise<BoardActionResult> {
+  const parsed = archiveListSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Data list tidak valid",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const { error } = await supabase
+    .from("lists")
+    .update({ is_archived: parsed.data.isArchived })
+    .eq("id", parsed.data.id)
+    .eq("board_id", parsed.data.boardId);
+
+  if (error) {
+    return { ok: false, message: error.message };
+  }
+
+  if (user) {
+    await supabase.from("activity_logs").insert({
+      board_id: parsed.data.boardId,
+      actor_id: user.id,
+      action: parsed.data.isArchived ? "list.archived" : "list.restored",
+      metadata: { listId: parsed.data.id },
+    });
+  }
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return { ok: true, message: "List diarsipkan." };
+}
+
+export async function createCardAction(
+  input: CreateCardInput
+): Promise<BoardActionResult<{ id: string }>> {
+  const parsed = createCardSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Data kartu tidak valid",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { ok: false, message: "Sesi berakhir. Silakan masuk kembali." };
+  }
+
+  const { data, error } = await supabase
+    .from("cards")
+    .insert({
+      board_id: parsed.data.boardId,
+      list_id: parsed.data.listId,
+      title: parsed.data.title,
+      position: parsed.data.position,
+      created_by: user.id,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, message: error?.message ?? "Gagal membuat kartu" };
+  }
+
+  await supabase.from("activity_logs").insert({
+    board_id: parsed.data.boardId,
+    card_id: data.id,
+    actor_id: user.id,
+    action: "card.created",
+    metadata: { title: parsed.data.title },
+  });
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return { ok: true, message: "Kartu dibuat.", data: { id: data.id } };
+}
+
+export async function updateCardQuickAction(
+  input: UpdateCardQuickInput
+): Promise<BoardActionResult> {
+  const parsed = updateCardQuickSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Data kartu tidak valid",
+    };
+  }
+
+  const updatePayload: { title?: string; is_completed?: boolean } = {};
+  if (parsed.data.title !== undefined) updatePayload.title = parsed.data.title;
+  if (parsed.data.isCompleted !== undefined) {
+    updatePayload.is_completed = parsed.data.isCompleted;
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("cards")
+    .update(updatePayload)
+    .eq("id", parsed.data.id)
+    .eq("board_id", parsed.data.boardId);
+
+  if (error) {
+    return { ok: false, message: error.message };
+  }
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return { ok: true, message: "Kartu diperbarui." };
+}
+
+export async function archiveCardAction(
+  input: ArchiveCardInput
+): Promise<BoardActionResult> {
+  const parsed = archiveCardSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Data kartu tidak valid",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const { error } = await supabase
+    .from("cards")
+    .update({ is_archived: parsed.data.isArchived })
+    .eq("id", parsed.data.id)
+    .eq("board_id", parsed.data.boardId);
+
+  if (error) {
+    return { ok: false, message: error.message };
+  }
+
+  if (user) {
+    await supabase.from("activity_logs").insert({
+      board_id: parsed.data.boardId,
+      card_id: parsed.data.id,
+      actor_id: user.id,
+      action: parsed.data.isArchived ? "card.archived" : "card.restored",
+      metadata: {},
+    });
+  }
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return { ok: true, message: "Kartu diarsipkan." };
+}
