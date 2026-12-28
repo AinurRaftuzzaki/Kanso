@@ -66,3 +66,22 @@ export const archiveCardSchema = z.object({
 });
 
 export type ArchiveCardInput = z.infer<typeof archiveCardSchema>;
+
+export const moveListSchema = z.object({
+  id: z.string().uuid("ID list tidak valid"),
+  boardId: z.string().uuid("ID board tidak valid"),
+  position: z.string().min(1, "Posisi list wajib diisi"),
+  expectedVersion: z.number().int().positive(),
+});
+
+export type MoveListInput = z.infer<typeof moveListSchema>;
+
+export const moveCardSchema = z.object({
+  id: z.string().uuid("ID kartu tidak valid"),
+  boardId: z.string().uuid("ID board tidak valid"),
+  listId: z.string().uuid("ID list tujuan tidak valid"),
+  position: z.string().min(1, "Posisi kartu wajib diisi"),
+  expectedVersion: z.number().int().positive(),
+});
+
+export type MoveCardInput = z.infer<typeof moveCardSchema>;

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import {
   AlignLeft,
   Archive,
@@ -18,6 +20,7 @@ import type { CardWithRelations } from "@/lib/queries/board";
 interface BoardCardProps {
   card: CardWithRelations;
   canEdit: boolean;
+  isOverlay?: boolean;
   onToggleComplete: (cardId: string, isCompleted: boolean) => void;
   onUpdateTitle: (cardId: string, title: string) => void;
   onArchive: (cardId: string) => void;
@@ -41,12 +44,33 @@ function formatDueDate(isoDate: string): {
 export function BoardCard({
   card,
   canEdit,
+  isOverlay = false,
   onToggleComplete,
   onUpdateTitle,
   onArchive,
 }: BoardCardProps) {
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(card.title);
+
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: card.id,
+    data: { type: "card", card },
+    disabled: !canEdit || editing || isOverlay,
+  });
+
+  const style = isOverlay
+    ? undefined
+    : {
+        transform: CSS.Transform.toString(transform),
+        transition,
+      };
 
   const due = card.due_date ? formatDueDate(card.due_date) : null;
   const hasMeta =
@@ -68,7 +92,19 @@ export function BoardCard({
   }
 
   return (
-    <article className="group relative rounded-xl border border-zinc-200/90 bg-white p-3 shadow-xs transition hover:border-zinc-300 hover:shadow-sm dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-700">
+    <article
+      ref={setNodeRef}
+      style={style}
+      {...(canEdit && !editing && !isOverlay ? attributes : {})}
+      {...(canEdit && !editing && !isOverlay ? listeners : {})}
+      className={`group relative rounded-xl border border-zinc-200/90 bg-white p-3 shadow-xs transition hover:border-zinc-300 hover:shadow-sm dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-700 ${
+        canEdit && !editing
+          ? "cursor-grab touch-none active:cursor-grabbing"
+          : ""
+      } ${isDragging ? "opacity-40" : ""} ${
+        isOverlay ? "rotate-1 shadow-xl ring-2 ring-zinc-900/15" : ""
+      }`}
+    >
       {card.labels.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-1.5">
           {card.labels.map((label) => (
@@ -165,7 +201,7 @@ export function BoardCard({
             </h3>
           </div>
 
-          {canEdit && (
+          {canEdit && !isOverlay && (
             <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100">
               <button
                 type="button"

@@ -1,6 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  TouchSensor,
+  closestCorners,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  horizontalListSortingStrategy,
+  sortableKeyboardCoordinates,
+} from "@dnd-kit/sortable";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import {
@@ -9,17 +27,30 @@ import {
   createCardAction,
   createListAction,
   getBoardDetailAction,
+  moveCardAction,
+  moveListAction,
   updateCardQuickAction,
   updateListTitleAction,
 } from "@/app/(app)/boards/[boardId]/actions";
+import { BoardCard } from "@/components/board/board-card";
 import { BoardHeader } from "@/components/board/board-header";
 import { BoardList } from "@/components/board/board-list";
-import type { BoardDetailData, CardWithRelations } from "@/lib/queries/board";
+import type {
+  BoardDetailData,
+  CardWithRelations,
+  ListWithCards,
+} from "@/lib/queries/board";
+import { computeMovedCard, computeMovedList } from "@/lib/utils/board-reorder";
 import { generateKeyBetween } from "@/lib/utils/fractional-index";
 
 interface BoardViewProps {
   initialData: BoardDetailData;
 }
+
+type ActiveDragItem =
+  | { type: "list"; list: ListWithCards }
+  | { type: "card"; card: CardWithRelations }
+  | null;
 
 export function BoardView({ initialData }: BoardViewProps) {
   const boardId = initialData.board.id;
@@ -29,6 +60,8 @@ export function BoardView({ initialData }: BoardViewProps) {
   const [addingList, setAddingList] = useState(false);
   const [newListTitle, setNewListTitle] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [activeDrag, setActiveDrag] = useState<ActiveDragItem>(null);
+  const dragSnapshotRef = useRef<BoardDetailData | null>(null);
 
   const { data } = useQuery({
     queryKey,
@@ -40,6 +73,16 @@ export function BoardView({ initialData }: BoardViewProps) {
   });
 
   const canEdit = data.currentUserRole !== "viewer";
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 180, tolerance: 8 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
 
   const createListMutation = useMutation({
     mutationFn: createListAction,
@@ -235,6 +278,214 @@ export function BoardView({ initialData }: BoardViewProps) {
     onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
 
+  const moveListMutation = useMutation({
+    mutationFn: moveListAction,
+    onError: () => {
+      if (dragSnapshotRef.current) {
+        queryClient.setQueryData(queryKey, dragSnapshotRef.current);
+      }
+      setErrorMessage("Gagal memindahkan list. Perubahan dikembalikan.");
+    },
+    onSuccess: (res) => {
+      if (!res.ok) {
+        if (dragSnapshotRef.current) {
+          queryClient.setQueryData(queryKey, dragSnapshotRef.current);
+        }
+        setErrorMessage(res.message);
+      }
+    },
+    onSettled: () => {
+      dragSnapshotRef.current = null;
+      queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  const moveCardMutation = useMutation({
+    mutationFn: moveCardAction,
+    onError: () => {
+      if (dragSnapshotRef.current) {
+        queryClient.setQueryData(queryKey, dragSnapshotRef.current);
+      }
+      setErrorMessage("Gagal memindahkan kartu. Perubahan dikembalikan.");
+    },
+    onSuccess: (res) => {
+      if (!res.ok) {
+        if (dragSnapshotRef.current) {
+          queryClient.setQueryData(queryKey, dragSnapshotRef.current);
+        }
+        setErrorMessage(res.message);
+      }
+    },
+    onSettled: () => {
+      dragSnapshotRef.current = null;
+      queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  function handleDragStart(event: DragStartEvent) {
+    setErrorMessage(null);
+    dragSnapshotRef.current =
+      queryClient.getQueryData<BoardDetailData>(queryKey) ?? data;
+
+    const dragType = event.active.data.current?.type;
+    if (dragType === "list") {
+      setActiveDrag({
+        type: "list",
+        list: event.active.data.current?.list as ListWithCards,
+      });
+    } else if (dragType === "card") {
+      setActiveDrag({
+        type: "card",
+        card: event.active.data.current?.card as CardWithRelations,
+      });
+    }
+  }
+
+  function handleDragOver(event: DragOverEvent) {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    if (active.data.current?.type !== "card") return;
+
+    const activeCardId = String(active.id);
+    const overId = String(over.id);
+
+    queryClient.setQueryData<BoardDetailData>(queryKey, (old) => {
+      if (!old) return old;
+
+      const sourceList = old.lists.find((l) =>
+        l.cards.some((c) => c.id === activeCardId)
+      );
+      const overList =
+        old.lists.find((l) => l.id === overId) ??
+        old.lists.find((l) => l.cards.some((c) => c.id === overId));
+
+      if (!sourceList || !overList || sourceList.id === overList.id) {
+        return old;
+      }
+
+      const overCardIndex = overList.cards.findIndex((c) => c.id === overId);
+      const targetIndex =
+        overCardIndex === -1 ? overList.cards.length : overCardIndex;
+
+      const moved = computeMovedCard(
+        old.lists,
+        activeCardId,
+        overList.id,
+        targetIndex
+      );
+      if (!moved) return old;
+
+      // Preserve original version in cache during hover preview so onDragEnd uses server version
+      const restoredVersionLists = moved.nextLists.map((l) => ({
+        ...l,
+        cards: l.cards.map((c) =>
+          c.id === activeCardId ? { ...c, version: moved.expectedVersion } : c
+        ),
+      }));
+
+      return { ...old, lists: restoredVersionLists };
+    });
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    const { active, over } = event;
+    setActiveDrag(null);
+
+    const snapshot = dragSnapshotRef.current;
+    if (!over || !snapshot) {
+      dragSnapshotRef.current = null;
+      return;
+    }
+
+    const activeId = String(active.id);
+    const overId = String(over.id);
+    const dragType = active.data.current?.type;
+
+    if (dragType === "list") {
+      if (activeId === overId) {
+        dragSnapshotRef.current = null;
+        return;
+      }
+      const moved = computeMovedList(snapshot.lists, activeId, overId);
+      if (!moved) {
+        dragSnapshotRef.current = null;
+        return;
+      }
+      queryClient.setQueryData<BoardDetailData>(queryKey, (old) =>
+        old ? { ...old, lists: moved.nextLists } : old
+      );
+      moveListMutation.mutate({
+        id: activeId,
+        boardId,
+        position: moved.position,
+        expectedVersion: moved.expectedVersion,
+      });
+      return;
+    }
+
+    if (dragType === "card") {
+      const current =
+        queryClient.getQueryData<BoardDetailData>(queryKey) ?? snapshot;
+      const targetList =
+        current.lists.find((l) => l.id === overId) ??
+        current.lists.find((l) => l.cards.some((c) => c.id === overId));
+
+      if (!targetList) {
+        queryClient.setQueryData(queryKey, snapshot);
+        dragSnapshotRef.current = null;
+        return;
+      }
+
+      const overCardIndex = targetList.cards.findIndex((c) => c.id === overId);
+      const targetIndex =
+        overCardIndex === -1 ? targetList.cards.length : overCardIndex;
+
+      // Compute final position from snapshot's original card version
+      const originalCard = snapshot.lists
+        .flatMap((l) => l.cards)
+        .find((c) => c.id === activeId);
+
+      const moved = computeMovedCard(
+        current.lists,
+        activeId,
+        targetList.id,
+        targetIndex
+      );
+
+      if (!moved || !originalCard) {
+        dragSnapshotRef.current = null;
+        return;
+      }
+
+      // Check if neither list nor index actually changed relative to snapshot
+      const snapshotList = snapshot.lists.find((l) =>
+        l.cards.some((c) => c.id === activeId)
+      );
+      const snapshotIndex =
+        snapshotList?.cards.findIndex((c) => c.id === activeId) ?? -1;
+      const finalIndex = moved.nextLists
+        .find((l) => l.id === targetList.id)
+        ?.cards.findIndex((c) => c.id === activeId);
+
+      if (snapshotList?.id === targetList.id && snapshotIndex === finalIndex) {
+        dragSnapshotRef.current = null;
+        return;
+      }
+
+      queryClient.setQueryData<BoardDetailData>(queryKey, (old) =>
+        old ? { ...old, lists: moved.nextLists } : old
+      );
+
+      moveCardMutation.mutate({
+        id: activeId,
+        boardId,
+        listId: targetList.id,
+        position: moved.position,
+        expectedVersion: originalCard.version,
+      });
+    }
+  }
+
   function handleCreateListSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = newListTitle.trim();
@@ -294,85 +545,144 @@ export function BoardView({ initialData }: BoardViewProps) {
           </div>
         )}
 
-        <main className="flex flex-1 items-start gap-4 overflow-x-auto p-4 sm:p-6">
-          {data.lists.map((list) => (
-            <BoardList
-              key={list.id}
-              list={list}
-              canEdit={canEdit}
-              onUpdateListTitle={(id, title) =>
-                updateListTitleMutation.mutate({ id, boardId, title })
-              }
-              onArchiveList={(id) =>
-                archiveListMutation.mutate({ id, boardId, isArchived: true })
-              }
-              onCreateCard={handleCreateCard}
-              onToggleCardComplete={(id, isCompleted) =>
-                updateCardQuickMutation.mutate({ id, boardId, isCompleted })
-              }
-              onUpdateCardTitle={(id, title) =>
-                updateCardQuickMutation.mutate({ id, boardId, title })
-              }
-              onArchiveCard={(id) =>
-                archiveCardMutation.mutate({ id, boardId, isArchived: true })
-              }
-            />
-          ))}
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCorners}
+          onDragStart={handleDragStart}
+          onDragOver={handleDragOver}
+          onDragEnd={handleDragEnd}
+          onDragCancel={() => {
+            if (dragSnapshotRef.current) {
+              queryClient.setQueryData(queryKey, dragSnapshotRef.current);
+              dragSnapshotRef.current = null;
+            }
+            setActiveDrag(null);
+          }}
+        >
+          <main className="flex flex-1 items-start gap-4 overflow-x-auto p-4 sm:p-6">
+            <SortableContext
+              items={data.lists.map((l) => l.id)}
+              strategy={horizontalListSortingStrategy}
+            >
+              {data.lists.map((list) => (
+                <BoardList
+                  key={list.id}
+                  list={list}
+                  canEdit={canEdit}
+                  onUpdateListTitle={(id, title) =>
+                    updateListTitleMutation.mutate({ id, boardId, title })
+                  }
+                  onArchiveList={(id) =>
+                    archiveListMutation.mutate({
+                      id,
+                      boardId,
+                      isArchived: true,
+                    })
+                  }
+                  onCreateCard={handleCreateCard}
+                  onToggleCardComplete={(id, isCompleted) =>
+                    updateCardQuickMutation.mutate({
+                      id,
+                      boardId,
+                      isCompleted,
+                    })
+                  }
+                  onUpdateCardTitle={(id, title) =>
+                    updateCardQuickMutation.mutate({ id, boardId, title })
+                  }
+                  onArchiveCard={(id) =>
+                    archiveCardMutation.mutate({
+                      id,
+                      boardId,
+                      isArchived: true,
+                    })
+                  }
+                />
+              ))}
+            </SortableContext>
 
-          {canEdit && (
-            <div className="w-72 shrink-0">
-              {addingList ? (
-                <form
-                  onSubmit={handleCreateListSubmit}
-                  className="space-y-2 rounded-2xl border border-black/10 bg-zinc-100/95 p-3 shadow-sm backdrop-blur-xs dark:border-white/10 dark:bg-zinc-900/95"
-                >
-                  <input
-                    type="text"
-                    placeholder="Masukkan judul list..."
-                    value={newListTitle}
-                    onChange={(e) => setNewListTitle(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") {
-                        setNewListTitle("");
-                        setAddingList(false);
-                      }
-                    }}
-                    autoFocus
-                    className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-zinc-900 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
-                  />
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="submit"
-                      className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
-                    >
-                      Tambah List
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNewListTitle("");
-                        setAddingList(false);
+            {canEdit && (
+              <div className="w-72 shrink-0">
+                {addingList ? (
+                  <form
+                    onSubmit={handleCreateListSubmit}
+                    className="space-y-2 rounded-2xl border border-black/10 bg-zinc-100/95 p-3 shadow-sm backdrop-blur-xs dark:border-white/10 dark:bg-zinc-900/95"
+                  >
+                    <input
+                      type="text"
+                      placeholder="Masukkan judul list..."
+                      value={newListTitle}
+                      onChange={(e) => setNewListTitle(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          setNewListTitle("");
+                          setAddingList(false);
+                        }
                       }}
-                      className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-200/70 dark:hover:bg-zinc-800"
-                      aria-label="Batal tambah list"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setAddingList(true)}
-                  className="flex w-full items-center gap-2 rounded-2xl border border-white/20 bg-white/20 px-4 py-3 text-sm font-medium text-white backdrop-blur-xs transition hover:bg-white/30"
-                >
-                  <Plus className="h-4 w-4" />
-                  Tambah list
-                </button>
-              )}
-            </div>
-          )}
-        </main>
+                      autoFocus
+                      className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-zinc-900 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="submit"
+                        className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
+                      >
+                        Tambah List
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewListTitle("");
+                          setAddingList(false);
+                        }}
+                        className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-200/70 dark:hover:bg-zinc-800"
+                        aria-label="Batal tambah list"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setAddingList(true)}
+                    className="flex w-full items-center gap-2 rounded-2xl border border-white/20 bg-white/20 px-4 py-3 text-sm font-medium text-white backdrop-blur-xs transition hover:bg-white/30"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Tambah list
+                  </button>
+                )}
+              </div>
+            )}
+          </main>
+
+          <DragOverlay>
+            {activeDrag?.type === "card" ? (
+              <div className="w-64">
+                <BoardCard
+                  card={activeDrag.card}
+                  canEdit={false}
+                  isOverlay
+                  onToggleComplete={() => {}}
+                  onUpdateTitle={() => {}}
+                  onArchive={() => {}}
+                />
+              </div>
+            ) : activeDrag?.type === "list" ? (
+              <BoardList
+                list={activeDrag.list}
+                canEdit={false}
+                isOverlay
+                onUpdateListTitle={() => {}}
+                onArchiveList={() => {}}
+                onCreateCard={() => {}}
+                onToggleCardComplete={() => {}}
+                onUpdateCardTitle={() => {}}
+                onArchiveCard={() => {}}
+              />
+            ) : null}
+          </DragOverlay>
+        </DndContext>
       </div>
     </div>
   );

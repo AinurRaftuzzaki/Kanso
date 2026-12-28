@@ -8,12 +8,16 @@ import {
   archiveListSchema,
   createCardSchema,
   createListSchema,
+  moveCardSchema,
+  moveListSchema,
   updateCardQuickSchema,
   updateListTitleSchema,
   type ArchiveCardInput,
   type ArchiveListInput,
   type CreateCardInput,
   type CreateListInput,
+  type MoveCardInput,
+  type MoveListInput,
   type UpdateCardQuickInput,
   type UpdateListTitleInput,
 } from "@/lib/validations/board";
@@ -21,6 +25,7 @@ import {
 export interface BoardActionResult<T = undefined> {
   ok: boolean;
   message: string;
+  conflict?: boolean;
   data?: T;
 }
 
@@ -258,4 +263,121 @@ export async function archiveCardAction(
 
   revalidatePath(`/boards/${parsed.data.boardId}`);
   return { ok: true, message: "Kartu diarsipkan." };
+}
+
+export async function moveListAction(
+  input: MoveListInput
+): Promise<BoardActionResult<{ version: number }>> {
+  const parsed = moveListSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message:
+        parsed.error.issues[0]?.message ?? "Data posisi list tidak valid",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { ok: false, message: "Sesi berakhir. Silakan masuk kembali." };
+  }
+
+  const { data, error } = await supabase
+    .from("lists")
+    .update({
+      position: parsed.data.position,
+      version: parsed.data.expectedVersion + 1,
+    })
+    .eq("id", parsed.data.id)
+    .eq("board_id", parsed.data.boardId)
+    .eq("version", parsed.data.expectedVersion)
+    .select("id, version")
+    .maybeSingle();
+
+  if (error) {
+    return { ok: false, message: error.message };
+  }
+
+  if (!data) {
+    return {
+      ok: false,
+      conflict: true,
+      message:
+        "Konflik terdeteksi: list ini baru saja dipindahkan oleh rekan tim. Board disinkronkan ulang.",
+    };
+  }
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return {
+    ok: true,
+    message: "Posisi list diperbarui.",
+    data: { version: data.version },
+  };
+}
+
+export async function moveCardAction(
+  input: MoveCardInput
+): Promise<BoardActionResult<{ version: number }>> {
+  const parsed = moveCardSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message:
+        parsed.error.issues[0]?.message ?? "Data posisi kartu tidak valid",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { ok: false, message: "Sesi berakhir. Silakan masuk kembali." };
+  }
+
+  const { data, error } = await supabase
+    .from("cards")
+    .update({
+      list_id: parsed.data.listId,
+      position: parsed.data.position,
+      version: parsed.data.expectedVersion + 1,
+    })
+    .eq("id", parsed.data.id)
+    .eq("board_id", parsed.data.boardId)
+    .eq("version", parsed.data.expectedVersion)
+    .select("id, version")
+    .maybeSingle();
+
+  if (error) {
+    return { ok: false, message: error.message };
+  }
+
+  if (!data) {
+    return {
+      ok: false,
+      conflict: true,
+      message:
+        "Konflik terdeteksi: kartu ini baru saja dipindahkan oleh rekan tim. Board disinkronkan ulang.",
+    };
+  }
+
+  await supabase.from("activity_logs").insert({
+    board_id: parsed.data.boardId,
+    card_id: parsed.data.id,
+    actor_id: user.id,
+    action: "card.moved",
+    metadata: { listId: parsed.data.listId },
+  });
+
+  revalidatePath(`/boards/${parsed.data.boardId}`);
+  return {
+    ok: true,
+    message: "Posisi kartu diperbarui.",
+    data: { version: data.version },
+  };
 }
