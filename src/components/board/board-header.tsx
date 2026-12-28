@@ -1,0 +1,99 @@
+"use client";
+
+import Link from "next/link";
+import { ArrowLeft, Shield } from "lucide-react";
+import type { BoardMemberWithProfile } from "@/lib/queries/board";
+import type { Board, BoardRole } from "@/types/database";
+
+interface BoardHeaderProps {
+  board: Board;
+  currentUserRole: BoardRole;
+  members: BoardMemberWithProfile[];
+}
+
+const ROLE_LABELS: Record<BoardRole, string> = {
+  owner: "Owner",
+  editor: "Editor",
+  viewer: "Viewer",
+};
+
+export function BoardHeader({
+  board,
+  currentUserRole,
+  members,
+}: BoardHeaderProps) {
+  const visibleMembers = members.slice(0, 5);
+  const extraCount = Math.max(0, members.length - visibleMembers.length);
+
+  return (
+    <div className="border-b border-white/15 bg-black/25 px-4 py-3 text-white backdrop-blur-md sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            href="/dashboard"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 text-white transition hover:bg-white/25"
+            title="Kembali ke Dashboard"
+            aria-label="Kembali ke Dashboard"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1 className="truncate text-lg font-semibold tracking-tight">
+                {board.title}
+              </h1>
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-medium">
+                <Shield className="h-3 w-3" />
+                {ROLE_LABELS[currentUserRole]}
+              </span>
+            </div>
+            {board.description && (
+              <p className="truncate text-xs text-white/75">
+                {board.description}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="flex -space-x-2">
+            {visibleMembers.map((member) => {
+              const displayName =
+                member.profile.full_name || member.profile.email;
+              const initials = displayName
+                .split(" ")
+                .map((p) => p[0])
+                .join("")
+                .slice(0, 2)
+                .toUpperCase();
+
+              return member.profile.avatar_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={member.user_id}
+                  src={member.profile.avatar_url}
+                  alt={displayName}
+                  title={`${displayName} (${ROLE_LABELS[member.role]})`}
+                  className="h-7 w-7 rounded-full border-2 border-white/80 object-cover"
+                />
+              ) : (
+                <span
+                  key={member.user_id}
+                  title={`${displayName} (${ROLE_LABELS[member.role]})`}
+                  className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-white/80 bg-zinc-800 text-[11px] font-semibold text-white"
+                >
+                  {initials}
+                </span>
+              );
+            })}
+            {extraCount > 0 && (
+              <span className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-white/80 bg-black/50 text-[11px] font-medium text-white">
+                +{extraCount}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
