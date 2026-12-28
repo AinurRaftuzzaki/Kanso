@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -20,7 +20,7 @@ import {
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, X } from "lucide-react";
+import { Plus, RotateCcw, X } from "lucide-react";
 import {
   archiveCardAction,
   archiveListAction,
@@ -43,7 +43,10 @@ import { BoardHeader } from "@/components/board/board-header";
 import { BoardList } from "@/components/board/board-list";
 import { BoardMembersModal } from "@/components/board/board-members-modal";
 import { CardDetailModal } from "@/components/board/card-detail-modal";
+import { ShortcutsHelpModal } from "@/components/board/shortcuts-help-modal";
 import { useBoardRealtime } from "@/hooks/use-board-realtime";
+import { useBoardShortcuts } from "@/hooks/use-board-shortcuts";
+import { useUndoStack } from "@/hooks/use-undo-stack";
 import type {
   BoardDetailData,
   CardWithRelations,
@@ -78,6 +81,7 @@ export function BoardView({ initialData }: BoardViewProps) {
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [membersModalOpen, setMembersModalOpen] = useState(false);
   const [activityDrawerOpen, setActivityDrawerOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [cardFilter, setCardFilter] =
     useState<CardFilterState>(DEFAULT_CARD_FILTER);
   const [activeDrag, setActiveDrag] = useState<ActiveDragItem>(null);
@@ -108,6 +112,36 @@ export function BoardView({ initialData }: BoardViewProps) {
   const { onlineUsers, status: realtimeStatus } = useBoardRealtime({
     boardId,
     currentUser: currentMemberProfile,
+  });
+
+  const { lastAction, isUndoing, pushAction, dismissLatest, triggerUndo } =
+    useUndoStack();
+
+  const handleUndo = useCallback(async () => {
+    await triggerUndo();
+  }, [triggerUndo]);
+
+  const anyOverlayOpen =
+    Boolean(selectedCardId) ||
+    membersModalOpen ||
+    activityDrawerOpen ||
+    shortcutsOpen;
+
+  useBoardShortcuts({
+    disabled: anyOverlayOpen,
+    onFocusSearch: () => {
+      document.getElementById("board-search-input")?.focus();
+    },
+    onNewCard: () => {
+      if (!canEdit) return;
+      document.getElementById("first-list-add-card")?.click();
+    },
+    onUndo: () => {
+      void handleUndo();
+    },
+    onToggleHelp: () => {
+      setShortcutsOpen((prev) => !prev);
+    },
   });
 
   const onlineUserIds = useMemo(
@@ -217,6 +251,21 @@ export function BoardView({ initialData }: BoardViewProps) {
       if (ctx?.previous) queryClient.setQueryData(queryKey, ctx.previous);
       setErrorMessage("Gagal mengarsipkan list.");
     },
+    onSuccess: (res, variables) => {
+      if (res.ok && variables.isArchived) {
+        pushAction({
+          label: "Arsipkan list",
+          undo: async () => {
+            await archiveListAction({
+              id: variables.id,
+              boardId,
+              isArchived: false,
+            });
+            await queryClient.invalidateQueries({ queryKey });
+          },
+        });
+      }
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
 
@@ -299,6 +348,24 @@ export function BoardView({ initialData }: BoardViewProps) {
       if (ctx?.previous) queryClient.setQueryData(queryKey, ctx.previous);
       setErrorMessage("Gagal memperbarui kartu.");
     },
+    onSuccess: (res, variables) => {
+      if (res.ok && variables.isCompleted !== undefined) {
+        const prevCompleted = !variables.isCompleted;
+        pushAction({
+          label: variables.isCompleted
+            ? "Tandai kartu selesai"
+            : "Tandai kartu belum selesai",
+          undo: async () => {
+            await updateCardQuickAction({
+              id: variables.id,
+              boardId,
+              isCompleted: prevCompleted,
+            });
+            await queryClient.invalidateQueries({ queryKey });
+          },
+        });
+      }
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
 
@@ -325,6 +392,21 @@ export function BoardView({ initialData }: BoardViewProps) {
       if (ctx?.previous) queryClient.setQueryData(queryKey, ctx.previous);
       setErrorMessage("Gagal mengarsipkan kartu.");
     },
+    onSuccess: (res, variables) => {
+      if (res.ok && variables.isArchived) {
+        pushAction({
+          label: "Arsipkan kartu",
+          undo: async () => {
+            await archiveCardAction({
+              id: variables.id,
+              boardId,
+              isArchived: false,
+            });
+            await queryClient.invalidateQueries({ queryKey });
+          },
+        });
+      }
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
 
@@ -336,12 +418,31 @@ export function BoardView({ initialData }: BoardViewProps) {
       }
       setErrorMessage("Gagal memindahkan list. Perubahan dikembalikan.");
     },
-    onSuccess: (res) => {
+    onSuccess: (res, variables) => {
       if (!res.ok) {
         if (dragSnapshotRef.current) {
           queryClient.setQueryData(queryKey, dragSnapshotRef.current);
         }
         setErrorMessage(res.message);
+        return;
+      }
+      const prevList = dragSnapshotRef.current?.lists.find(
+        (l) => l.id === variables.id
+      );
+      if (prevList && res.data) {
+        const nextVersion = res.data.version;
+        pushAction({
+          label: "Pindahkan list",
+          undo: async () => {
+            await moveListAction({
+              id: variables.id,
+              boardId,
+              position: prevList.position,
+              expectedVersion: nextVersion,
+            });
+            await queryClient.invalidateQueries({ queryKey });
+          },
+        });
       }
     },
     onSettled: () => {
@@ -358,12 +459,32 @@ export function BoardView({ initialData }: BoardViewProps) {
       }
       setErrorMessage("Gagal memindahkan kartu. Perubahan dikembalikan.");
     },
-    onSuccess: (res) => {
+    onSuccess: (res, variables) => {
       if (!res.ok) {
         if (dragSnapshotRef.current) {
           queryClient.setQueryData(queryKey, dragSnapshotRef.current);
         }
         setErrorMessage(res.message);
+        return;
+      }
+      const prevCard = dragSnapshotRef.current?.lists
+        .flatMap((l) => l.cards)
+        .find((c) => c.id === variables.id);
+      if (prevCard && res.data) {
+        const nextVersion = res.data.version;
+        pushAction({
+          label: "Pindahkan kartu",
+          undo: async () => {
+            await moveCardAction({
+              id: variables.id,
+              boardId,
+              listId: prevCard.list_id,
+              position: prevCard.position,
+              expectedVersion: nextVersion,
+            });
+            await queryClient.invalidateQueries({ queryKey });
+          },
+        });
       }
     },
     onSettled: () => {
@@ -581,6 +702,7 @@ export function BoardView({ initialData }: BoardViewProps) {
           realtimeStatus={realtimeStatus}
           onOpenMembers={() => setMembersModalOpen(true)}
           onOpenActivity={() => setActivityDrawerOpen(true)}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
         />
 
         <BoardFilterBar
@@ -625,11 +747,12 @@ export function BoardView({ initialData }: BoardViewProps) {
               items={displayedLists.map((l) => l.id)}
               strategy={horizontalListSortingStrategy}
             >
-              {displayedLists.map((list) => (
+              {displayedLists.map((list, idx) => (
                 <BoardList
                   key={list.id}
                   list={list}
                   canEdit={canEdit}
+                  isFirstList={idx === 0}
                   onSelectCard={(cardId) => setSelectedCardId(cardId)}
                   onUpdateListTitle={(id, title) =>
                     updateListTitleMutation.mutate({ id, boardId, title })
@@ -908,6 +1031,33 @@ export function BoardView({ initialData }: BoardViewProps) {
             boardId={boardId}
             onClose={() => setActivityDrawerOpen(false)}
           />
+        )}
+
+        {shortcutsOpen && (
+          <ShortcutsHelpModal onClose={() => setShortcutsOpen(false)} />
+        )}
+
+        {lastAction && (
+          <div className="fixed bottom-5 left-5 z-40 flex items-center gap-3 rounded-xl border border-zinc-700/80 bg-zinc-900/95 px-4 py-2.5 text-xs text-white shadow-xl backdrop-blur-md">
+            <span>{lastAction.label}</span>
+            <button
+              type="button"
+              disabled={isUndoing}
+              onClick={() => void handleUndo()}
+              className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 font-semibold text-zinc-900 transition hover:bg-zinc-200 disabled:opacity-50"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Urungkan
+            </button>
+            <button
+              type="button"
+              onClick={dismissLatest}
+              className="rounded p-0.5 text-zinc-400 hover:text-white"
+              aria-label="Tutup notifikasi undo"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         )}
       </div>
     </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Activity, ArrowLeft, Shield, Users } from "lucide-react";
+import { Activity, ArrowLeft, Keyboard, Shield, Users } from "lucide-react";
 import type { RealtimeStatus } from "@/hooks/use-board-realtime";
 import type { BoardMemberWithProfile } from "@/lib/queries/board";
 import type { Board, BoardRole } from "@/types/database";
@@ -14,6 +14,7 @@ interface BoardHeaderProps {
   realtimeStatus?: RealtimeStatus;
   onOpenMembers?: () => void;
   onOpenActivity?: () => void;
+  onOpenShortcuts?: () => void;
 }
 
 const ROLE_LABELS: Record<BoardRole, string> = {
@@ -30,6 +31,7 @@ export function BoardHeader({
   realtimeStatus = "connecting",
   onOpenMembers,
   onOpenActivity,
+  onOpenShortcuts,
 }: BoardHeaderProps) {
   const visibleMembers = members.slice(0, 5);
   const extraCount = Math.max(0, members.length - visibleMembers.length);
@@ -146,6 +148,18 @@ export function BoardHeader({
               </span>
             )}
           </div>
+
+          {onOpenShortcuts && (
+            <button
+              type="button"
+              onClick={onOpenShortcuts}
+              className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-white/25"
+              title="Pintasan keyboard (?)"
+              aria-label="Pintasan keyboard"
+            >
+              <Keyboard className="h-3.5 w-3.5" />
+            </button>
+          )}
 
           {onOpenActivity && (
             <button

@@ -14,6 +14,7 @@ import type { ListWithCards } from "@/lib/queries/board";
 interface BoardListProps {
   list: ListWithCards;
   canEdit: boolean;
+  isFirstList?: boolean;
   isOverlay?: boolean;
   onUpdateListTitle: (listId: string, title: string) => void;
   onArchiveList: (listId: string) => void;
@@ -27,6 +28,7 @@ interface BoardListProps {
 export function BoardList({
   list,
   canEdit,
+  isFirstList = false,
   isOverlay = false,
   onUpdateListTitle,
   onArchiveList,
@@ -223,6 +225,7 @@ export function BoardList({
             </form>
           ) : (
             <button
+              id={isFirstList ? "first-list-add-card" : undefined}
               type="button"
               onClick={() => setAddingCard(true)}
               className="flex w-full items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium text-zinc-600 transition hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
